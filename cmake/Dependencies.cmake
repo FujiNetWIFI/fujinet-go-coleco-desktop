@@ -33,13 +33,14 @@
 
 find_package(Git QUIET)
 
-# adamcore, main (813632b). Carries the ColecoVision half this app needs:
+# adamcore, main (d4984a1). Carries the ColecoVision half this app needs:
 # the cartridge-device vtable (adamcore_cart_ops) the FujiNet mailbox plugs
 # into, the Opcode Super Game Module, the corrected stock-console memory map,
 # and adamcore-sources.cmake (tschak909/adamcore#1, #2), and the debugger hooks:
 # the Z80 bus hook and beam (#4), per-line VDP register capture, an SN76489
-# register mirror and read-only state accessors (#7).
-set(ADAMCORE_COMMIT "813632b67aa5491ffb1d224e5b09d0e8dc779e67")
+# register mirror and read-only state accessors (#7). Since #13 the Z80 has the
+# console's wait state in every M1 cycle.
+set(ADAMCORE_COMMIT "d4984a17b049067c9195f38f7a5631ccb6f6bee1")
 set(ADAMCORE_URL "https://github.com/tschak909/adamcore")
 
 # fujinet-firmware master (a60742caf). Carries the baked assembly CONFIG
@@ -201,10 +202,12 @@ function(coleco_provide_dependency)
     endif()
   endif()
 
-  # Warn when a git checkout has drifted from the pin recorded here -- the
-  # staged protocol sources are the wire format, and a drifted tree can
-  # silently change what the cart device speaks.
-  if(DEP_COMMIT AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
+  # Move a checkout that has drifted from the pin recorded here onto it. The
+  # clone is made once, so without this a pin bump never reaches an existing
+  # tree, a self-hosted CI runner's included: the build stays on the old
+  # sources. A checkout with local changes is left alone, loudly; develop
+  # through ADAMCORE_SRC / FUJINET_SRC instead.
+  if(DEP_COMMIT AND EXISTS "${_path}/.git")
     find_package(Git QUIET)
     if(GIT_FOUND)
       execute_process(
@@ -212,9 +215,37 @@ function(coleco_provide_dependency)
         OUTPUT_VARIABLE _head OUTPUT_STRIP_TRAILING_WHITESPACE
         ERROR_QUIET RESULT_VARIABLE _rc)
       if(_rc EQUAL 0 AND NOT _head STREQUAL DEP_COMMIT)
-        message(STATUS
-          "${DEP_NAME}: checkout is ${_head}, pinned ${DEP_COMMIT} "
-          "(cmake/Dependencies.cmake)")
+        execute_process(
+          COMMAND ${GIT_EXECUTABLE} -C "${_path}" status --porcelain
+                  --untracked-files=no
+          OUTPUT_VARIABLE _dirty OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(_dirty)
+          message(WARNING
+            "${DEP_NAME}: ${DEP_PATH} is at ${_head} with local changes, not "
+            "the pin ${DEP_COMMIT} (cmake/Dependencies.cmake). Building it as "
+            "it is.")
+        else()
+          message(STATUS "${DEP_NAME}: moving ${DEP_PATH} ${_head} -> ${DEP_COMMIT}")
+          execute_process(
+            COMMAND ${GIT_EXECUTABLE} -C "${_path}" cat-file -e "${DEP_COMMIT}^{commit}"
+            RESULT_VARIABLE _have ERROR_QUIET)
+          if(NOT _have EQUAL 0)
+            execute_process(
+              COMMAND ${GIT_EXECUTABLE} -C "${_path}" fetch --quiet
+                      --filter=blob:none "${DEP_URL}" "${DEP_COMMIT}"
+              RESULT_VARIABLE _rc)
+          endif()
+          execute_process(
+            COMMAND ${GIT_EXECUTABLE} -c advice.detachedHead=false -C "${_path}"
+                    checkout --quiet "${DEP_COMMIT}"
+            RESULT_VARIABLE _rc)
+          if(NOT _rc EQUAL 0)
+            message(FATAL_ERROR
+              "${DEP_NAME}: could not move ${DEP_PATH} to the pin ${DEP_COMMIT}. "
+              "Delete ${DEP_PATH} to re-clone it, or point ${DEP_OVERRIDE} at a "
+              "checkout.")
+          endif()
+        endif()
       endif()
     endif()
   endif()

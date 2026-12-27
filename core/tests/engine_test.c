@@ -595,8 +595,8 @@ static void test_machine_getters(colecodebug *dbg)
     check("the engine reads the machine", colecodebug_io_get(dbg, &io) && io.valid);
     check("up and the left fire", io.pad[0].up && io.pad[0].fire_left && !io.pad[0].down && !io.pad[0].fire_right);
     check("key 5", io.pad[0].keypad == 5 && !strcmp(io.pad[0].keypad_name, "5"));
-    check("what the console reads in each half", io.pad[0].joystick_byte == 0xBE && io.pad[0].keypad_byte == 0xF3);
-    check("the idle pad has no key", io.pad[1].keypad == -1 && io.pad[1].joystick_byte == 0xFF);
+    check("what the console reads in each half", io.pad[0].joystick_byte == 0x3E && io.pad[0].keypad_byte == 0x73);
+    check("the idle pad has no key", io.pad[1].keypad == -1 && io.pad[1].joystick_byte == 0x7F);
     check("the strobe is a defined half", io.joy_mode == 0 || io.joy_mode == 1);
     check("VDP registers are readable", io.vdp_regs[1] == io.vdp_regs[1]);
     check("beam and frames", io.beam_line >= 0 && io.beam_line < 262 && io.frames > 0);

@@ -42,7 +42,7 @@
       <image>https://raw.githubusercontent.com/FujiNetWIFI/fujinet-go-coleco-desktop/v0.10.0/data/screenshots/kde/1_running_config.png</image>
     </screenshot>
     <screenshot>
-      <caption>The built-in debugger's Video tab: the TMS9928A display with pixel, register, colour, line, timing and VRAM inspectors</caption>
+      <caption>The debugger's Video tab: pixels, registers, colours, timing and VRAM</caption>
       <image>https://raw.githubusercontent.com/FujiNetWIFI/fujinet-go-coleco-desktop/v0.10.0/data/screenshots/kde/2_vdp_debugger.png</image>
     </screenshot>
     <screenshot>
@@ -54,7 +54,17 @@
     <!-- The CURRENT release templates its version from @PROJECT_VERSION@, so
          it cannot disagree with the tree; past releases are literal. The
          release job checks that this first entry is still a template. -->
-    <release version="@PROJECT_VERSION@" date="2026-12-05">
+    <release version="@PROJECT_VERSION@" date="2026-12-27">
+      <description>
+        <p>
+          The emulated Z80 now has the wait state the real hardware adds to every instruction fetch, so games and programs run at the speed of the original machine. They were up to about 12% too fast.
+        </p>
+        <p>
+          The controller ports read as they do on the console when nothing is pressed.
+        </p>
+      </description>
+    </release>
+    <release version="0.13.0" date="2026-12-05">
       <description>
         <p>
           The built-in FujiNet now runs fujinet-firmware master instead of a temporary branch. It turns Nagle off on TCP connections, fixes JSON query results that were appended to the previous one, and adds TLS:// sockets.
