@@ -389,7 +389,8 @@ KDE apps on the computer.
 
 <!-- only: macos -->
 
-On a Mac this window is called **Settings** (in the app menu).
+On a Mac this window is called **Settings** (in the app menu), and has a
+pane for each of Machine, Audio, Input, FujiNet and ROMs.
 
 <!-- end -->
 
@@ -408,6 +409,7 @@ tab for each group of settings below: Machine, Input and ROMs.
 - **Palette**: which TMS9928A colour set to render with: *Default (TMS9928A)*,
   *Palette 2*, *Palette 3* or *Palette 4* (setting `palette`).
 
+<!-- context: prefs/FujiNet -->
 ## FujiNet settings
 
 - **Enable FujiNet**: run the in-process FujiNet the cartridge dials into
@@ -418,6 +420,7 @@ tab for each group of settings below: Machine, Input and ROMs.
   [An external FujiNet](#an-external-fujinet); setting
   `fujinet_external_addr`).
 
+<!-- context: prefs/Audio -->
 ## Host settings
 
 - **Audio**: open the system audio device (setting `enable_audio`).

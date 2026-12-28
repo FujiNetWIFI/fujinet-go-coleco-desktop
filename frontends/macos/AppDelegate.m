@@ -9,6 +9,7 @@
 
 #import "ColecoKeyForward.h"
 #import "DisplayView.h"
+#import "SettingsWindow.h"
 #import "controllers/ControllersWindow.h"
 #import "debugger/DebuggerWindow.h"
 #import "help/HelpWindow.h"
@@ -28,9 +29,6 @@ static NSString *nsstr(const char *text)
 
 @class ColecoAppDelegate;
 
-/* The Help topic of each Settings page, in tab order. */
-static NSString *const kPageContexts[3] = { @"prefs/Machine", @"prefs/Input", @"prefs/ROMs" };
-
 /* The content view sits between AppKit and the session: it forwards keys to
  * it. Keeping it here rather than in DisplayView leaves the display purely
  * about pixels. */
@@ -39,7 +37,7 @@ static NSString *const kPageContexts[3] = { @"prefs/Machine", @"prefs/Input", @"
 @property (nonatomic, weak) ColecoAppDelegate *owner;
 @end
 
-@interface ColecoAppDelegate () <NSTabViewDelegate>
+@interface ColecoAppDelegate ()
 - (BOOL)handleAppKey:(uint32_t)keysym;
 - (void)runSysaction:(int)sysact;
 @end
@@ -90,14 +88,8 @@ static NSString *const kPageContexts[3] = { @"prefs/Machine", @"prefs/Input", @"
     ColecoContentView *_content;
     NSTextField *_status;
     NSTimer *_statusTimer;
-    NSWindow *_settingsWindow;
-    NSTextField *_externalField;
-    NSTextField *_biosState;   /* the Settings ROMs row; nil until opened */
-    BOOL _sessionDirty;
-    NSPopUpButton *_padList;   /* the Settings Input page's pad and its port */
-    NSPopUpButton *_padPort;
-    NSTimer *_padTimer;
-    unsigned _padListGeneration;
+    ColecoSettingsWindow *_settings;
+    BOOL _terminating;
 
     ColecoControllersWindow *_controllers;
     NSTimer *_sysactTimer;
@@ -309,6 +301,7 @@ static NSString *const kPageContexts[3] = { @"prefs/Machine", @"prefs/Input", @"
 - (void)applicationWillTerminate:(NSNotification *)note
 {
     (void)note;
+    _terminating = YES;
     /* Close the windows while the session is alive: AppKit closes them after
      * this returns, and their resign-key / will-close handlers use it. */
     _window.delegate = nil;
@@ -316,7 +309,6 @@ static NSString *const kPageContexts[3] = { @"prefs/Machine", @"prefs/Input", @"
         if (w != _window) [w close];
     [_statusTimer invalidate];
     [_sysactTimer invalidate];
-    [_padTimer invalidate];
     [_display stop];
     colecosession_stop(_session);
     colecosession_free(_session);
@@ -421,442 +413,52 @@ static NSString *const kPageContexts[3] = { @"prefs/Machine", @"prefs/Input", @"
     [[COLECOHelpWindow shared] showFor:[NSApp keyWindow]];
 }
 
-/* ---- settings ------------------------------------------------------------
- *
- * Every option here is read by colecosession_default_opts() when the session
- * starts, so none of them can apply mid-run. Changes are written to the
- * shared settings store as they are made (which is what lets the GNOME, KDE
- * and Windows frontends see the same configuration) and collected into ONE
- * session restart when the window closes -- restarting on each click would
- * tear the machine down under someone still deciding.
- */
-
-- (NSTextField *)sectionLabel:(NSString *)title
-{
-    NSTextField *label = [NSTextField labelWithString:title];
-    label.font = [NSFont boldSystemFontOfSize:NSFont.systemFontSize];
-    return label;
-}
-
-- (NSPopUpButton *)popUpForKey:(const char *)key
-                      fallback:(int)def
-                         items:(NSArray<NSString *> *)items
-{
-    NSPopUpButton *popup = [[NSPopUpButton alloc] init];
-    [popup addItemsWithTitles:items];
-    NSInteger current = colecosession_get_int(_session, key, def);
-    if (current < 0 || current >= (NSInteger)items.count)
-        current = def;
-    [popup selectItemAtIndex:current];
-    popup.identifier = @(key);
-    popup.target = self;
-    popup.action = @selector(settingChanged:);
-    return popup;
-}
-
-- (NSButton *)checkBoxForKey:(const char *)key fallback:(int)def
-{
-    return [self checkBoxForKey:key title:@"" fallback:def];
-}
-
-- (NSButton *)checkBoxForKey:(const char *)key title:(NSString *)title fallback:(int)def
-{
-    NSButton *box = [NSButton checkboxWithTitle:title
-                                         target:self
-                                         action:@selector(settingChanged:)];
-    box.state = colecosession_get_int(_session, key, def)
-                    ? NSControlStateValueOn
-                    : NSControlStateValueOff;
-    box.identifier = @(key);
-    return box;
-}
-
-- (void)settingChanged:(id)sender
-{
-    NSControl *control = sender;
-    NSString *key = control.identifier;
-    int value;
-
-    if ([control isKindOfClass:[NSPopUpButton class]])
-        value = (int)((NSPopUpButton *)control).indexOfSelectedItem;
-    else
-        value = ((NSButton *)control).state == NSControlStateValueOn ? 1 : 0;
-
-    colecosession_set_int(_session, [key UTF8String], value);
-    _sessionDirty = YES;
-    if ([key isEqualToString:@"fujinet_external"])
-        _externalField.enabled = value != 0;
-}
-
-/* The external-FujiNet address field: valid text (or none, meaning
- * 127.0.0.1:11502) is saved; anything else is shown in red and not saved. */
-- (void)externalAddrChanged:(id)sender
-{
-    NSTextField *field = sender;
-    NSString *text = [field.stringValue
-        stringByTrimmingCharactersInSet:NSCharacterSet
-                                            .whitespaceAndNewlineCharacterSet];
-    char host[64];
-    int port;
-    if (colecosession_parse_hostport(text.UTF8String, host, sizeof host,
-                                     &port) != 0) {
-        field.textColor = NSColor.systemRedColor;
-        return;
-    }
-    field.textColor = NSColor.controlTextColor;
-    colecosession_set_str(_session, "fujinet_external_addr", text.UTF8String);
-    _sessionDirty = YES;
-}
-
-- (void)showAbout:(id)sender
-{
-    (void)sender;
-    NSMutableAttributedString *credits = [[NSMutableAttributedString alloc]
-        initWithString:@"Self-contained ColecoVision with built-in FujiNet.\n"
-                        "GPL-3.0-or-later\n"];
-    NSAttributedString *link = [[NSAttributedString alloc]
-        initWithString:@"fujinet.online"
-            attributes:@{ NSLinkAttributeName :
-                              [NSURL URLWithString:@"https://fujinet.online/"] }];
-    [credits appendAttributedString:link];
-    [NSApp orderFrontStandardAboutPanelWithOptions:
-        @{ NSAboutPanelOptionCredits : credits }];
-}
-
-- (NSTextField *)noteLabel:(NSString *)text
-{
-    NSTextField *note = [NSTextField wrappingLabelWithString:text];
-    note.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    note.textColor = NSColor.secondaryLabelColor;
-    note.preferredMaxLayoutWidth = 380;
-    return note;
-}
-
-/* A page: a two-column grid (labels trailing, controls leading) at the top
- * left of a plain view, and the page's Help button at the bottom left. */
-- (NSView *)pageWithRows:(NSArray<NSArray<NSView *> *> *)rows help:(NSString *)context
-{
-    NSGridView *grid = [NSGridView gridViewWithViews:rows];
-    grid.rowSpacing = 8;
-    grid.columnSpacing = 12;
-    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-    grid.translatesAutoresizingMaskIntoConstraints = NO;
-
-    NSView *holder = [[NSView alloc] init];
-    [holder addSubview:grid];
-    [grid.leadingAnchor constraintEqualToAnchor:holder.leadingAnchor constant:20].active = YES;
-    [grid.topAnchor constraintEqualToAnchor:holder.topAnchor constant:20].active = YES;
-
-    NSButton *help = COLECOHelpButton(context);
-    help.translatesAutoresizingMaskIntoConstraints = NO;
-    [holder addSubview:help];
-    [help.leadingAnchor constraintEqualToAnchor:holder.leadingAnchor constant:20].active = YES;
-    [help.bottomAnchor constraintEqualToAnchor:holder.bottomAnchor constant:-16].active = YES;
-    return holder;
-}
-
-- (NSView *)machinePage
-{
-    _externalField = [NSTextField textFieldWithString:@(
-        colecosession_get_str(_session, "fujinet_external_addr", ""))];
-    _externalField.placeholderString = @"127.0.0.1:11502";
-    _externalField.preferredMaxLayoutWidth = 240;
-    _externalField.enabled =
-        colecosession_get_int(_session, "fujinet_external", 0) != 0;
-    _externalField.target = self;
-    _externalField.action = @selector(externalAddrChanged:);
-    [_externalField.cell setSendsActionOnEndEditing:YES];
-
-    NSArray<NSArray<NSView *> *> *rows = @[
-        @[ [self sectionLabel:@"Machine"], [NSTextField labelWithString:@""] ],
-        @[
-            [NSTextField labelWithString:@"Super Game Module"],
-            [self checkBoxForKey:"sgm" fallback:1]
-        ],
-        @[
-            [NSTextField labelWithString:@"Palette"],
-            [self popUpForKey:"palette"
-                     fallback:0
-                        items:@[
-                            @"Default (TMS9928A)", @"Palette 2", @"Palette 3",
-                            @"Palette 4"
-                        ]]
-        ],
-        @[ [self sectionLabel:@"FujiNet"], [NSTextField labelWithString:@""] ],
-        @[
-            [NSTextField labelWithString:@"Enable FujiNet"],
-            [self checkBoxForKey:"enable_fujinet" fallback:1]
-        ],
-        @[
-            [NSTextField labelWithString:@"Use external FujiNet"],
-            [self checkBoxForKey:"fujinet_external" fallback:0]
-        ],
-        @[ [NSTextField labelWithString:@"Address:port"], _externalField ],
-        @[ [self sectionLabel:@"Host"], [NSTextField labelWithString:@""] ],
-        @[
-            [NSTextField labelWithString:@"Audio"],
-            [self checkBoxForKey:"enable_audio" fallback:1]
-        ],
-        @[ [NSTextField labelWithString:@""],
-           [self noteLabel:@"Applied by restarting the session when this window is closed."] ],
-    ];
-    return [self pageWithRows:rows help:kPageContexts[0]];
-}
-
-/* ---- Settings: Input ------------------------------------------------------------ */
-
-- (void)refreshPadList
-{
-    const NSInteger sel = _padList.indexOfSelectedItem;
-    [_padList removeAllItems];
-    const int count = colecosession_gamepad_count(_session);
-    if (count == 0)
-        [[_padList menu] addItemWithTitle:@"(no gamepads connected - plug one in)" action:nil keyEquivalent:@""];
-    for (int idx = 0; idx < count; idx++) {
-        char name[128];
-        name[0] = '\0';
-        const int port = colecosession_gamepad_effective_port(_session, idx);
-        colecosession_gamepad_name(_session, idx, name, (int)sizeof name);
-        /* through the menu: a button's own addItemWithTitle: drops an earlier
-         * item of the same title, and two pads can share a name */
-        [[_padList menu] addItemWithTitle:(port >= 0
-            ? [NSString stringWithFormat:@"%d: %s  [controller %d]", idx + 1, name, port + 1]
-            : [NSString stringWithFormat:@"%d: %s  [unused]", idx + 1, name])
-                                   action:nil keyEquivalent:@""];
-    }
-    if (sel >= 0 && sel < count) [_padList selectItemAtIndex:sel];
-    [self padSelected:nil];
-}
-
-- (void)padSelected:(id)sender
-{
-    (void)sender;
-    const NSInteger sel = _padList.indexOfSelectedItem;
-    const BOOL have = sel >= 0 && sel < colecosession_gamepad_count(_session);
-    _padPort.enabled = have;
-    if (have) {
-        const int assign = colecosession_gamepad_assignment(_session, (int)sel);
-        [_padPort selectItemAtIndex:(assign < 0 || assign >= COLECO_PORTS ? 0 : assign + 1)];
-    }
-}
-
-- (void)padPortChanged:(id)sender
-{
-    (void)sender;
-    const NSInteger sel = _padList.indexOfSelectedItem;
-    if (sel >= 0 && sel < colecosession_gamepad_count(_session))
-        colecosession_gamepad_assign(_session, (int)sel, (int)_padPort.indexOfSelectedItem - 1);
-    [self refreshPadList];
-}
-
-- (void)resetControls:(id)sender
-{
-    (void)sender;
-    colecosession_bindings_reset(_session);
-    [_controllers refresh];
-    [self showToast:@"Default controls restored"];
-}
-
-- (void)openControllers:(id)sender
-{
-    (void)sender;
-    [_controllers show];
-}
-
-- (NSView *)inputPage
-{
-    _padList = [[NSPopUpButton alloc] init];
-    _padList.target = self;
-    _padList.action = @selector(padSelected:);
-    _padPort = [[NSPopUpButton alloc] init];
-    [_padPort addItemsWithTitles:@[@"Automatic", @"Controller 1", @"Controller 2"]];
-    _padPort.target = self;
-    _padPort.action = @selector(padPortChanged:);
-    NSStackView *padRow = [NSStackView stackViewWithViews:@[ _padList, _padPort ]];
-    padRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-
-    NSButton *reset = [NSButton buttonWithTitle:@"Reset Controls" target:self action:@selector(resetControls:)];
-    NSButton *open = [NSButton buttonWithTitle:@"Open Controllers" target:self action:@selector(openControllers:)];
-    NSStackView *buttons = [NSStackView stackViewWithViews:@[ reset, open ]];
-    buttons.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-
-    NSArray<NSArray<NSView *> *> *rows = @[
-        @[ [self sectionLabel:@"Controllers"], [NSTextField labelWithString:@""] ],
-        @[ [NSTextField labelWithString:@""], [self checkBoxForKey:"enable_gamepad" title:@"Enable gamepads" fallback:1] ],
-        @[ [NSTextField labelWithString:@""],
-           [self checkBoxForKey:"swap_buttons" title:@"Swap controller buttons" fallback:0] ],
-        @[ [NSTextField labelWithString:@"Gamepads"], padRow ],
-        @[ [self sectionLabel:@"Controls"], [NSTextField labelWithString:@""] ],
-        @[ [NSTextField labelWithString:@""], buttons ],
-        @[ [NSTextField labelWithString:@""],
-           [self noteLabel:@"Keys and gamepad buttons are re-mapped in the Controllers window "
-                           @"(View > Controllers, F9): click Map, choose a control, then press the key or "
-                           @"the gamepad button. Reset Controls puts the defaults back. Gamepads on or "
-                           @"off and swapped buttons apply by restarting the session when this window "
-                           @"is closed; a gamepad's controller applies at once."] ],
-    ];
-    return [self pageWithRows:rows help:kPageContexts[1]];
-}
-
-/* ---- Settings: ROMs ------------------------------------------------------------- */
-
-- (NSView *)romsPage
-{
-    _biosState = [NSTextField labelWithString:@""];
-    [self refreshRoms];
-    const coleco_rom_item *it = colecosession_rom_item(0);
-    NSTextField *detail = [NSTextField labelWithString:
-        [NSString stringWithFormat:@"%s \u00b7 %u bytes \u00b7 CRC-32 %08X",
-                                   it->file, it->size, it->crc]];
-    detail.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    detail.textColor = NSColor.secondaryLabelColor;
-    NSTextField *note = [self noteLabel:
-        @"The ColecoVision BIOS is copyrighted, so none comes with the app. "
-        @"Nothing runs without it."];
-    NSTextField *how = [self noteLabel:
-        @"A file, a zip (MAME's coleco.zip works) or a folder, recognised by "
-        @"size and checksum. Takes effect at the next power cycle."];
-    NSArray<NSArray<NSView *> *> *rows = @[
-        @[ [self sectionLabel:@"Console"], [NSTextField labelWithString:@""] ],
-        @[ [NSTextField labelWithString:@""], note ],
-        @[ [NSTextField labelWithString:[NSString stringWithUTF8String:it->name]], _biosState ],
-        @[ [NSTextField labelWithString:@""], detail ],
-        @[ [self sectionLabel:@"Import"], [NSTextField labelWithString:@""] ],
-        @[ [NSTextField labelWithString:@"Import a BIOS"], [self romButtons] ],
-        @[ [NSTextField labelWithString:@""], how ],
-        @[ [NSTextField labelWithString:@"Kept in"], [self romPathLabel] ],
-    ];
-    return [self pageWithRows:rows help:kPageContexts[2]];
-}
-
-/* Hot-plugged gamepads, twice a second, while the window is open. */
-- (void)startPadTimer
-{
-    if (_padTimer) return;
-    _padListGeneration = colecosession_gamepad_generation(_session);
-    [self refreshPadList];
-    __weak ColecoAppDelegate *weakSelf = self;
-    _padTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *tmr) {
-        (void)tmr;
-        ColecoAppDelegate *strong = weakSelf;
-        if (!strong) return;
-        const unsigned gen = colecosession_gamepad_generation(strong->_session);
-        if (gen != strong->_padListGeneration) {
-            strong->_padListGeneration = gen;
-            [strong refreshPadList];
-        }
-    }];
-    _padTimer.tolerance = 0.25;
-}
-
-/* The Help button and Command+? open the page being shown. */
-- (void)tabView:(NSTabView *)tabView didSelectTabViewItem:(NSTabViewItem *)item
-{
-    const NSInteger idx = [tabView indexOfTabViewItem:item];
-    if (idx >= 0 && idx < 3) COLECOSetHelpContext(_settingsWindow, kPageContexts[idx]);
-}
+/* ---- settings (SettingsWindow.m) --------------------------------------------- */
 
 - (void)showSettings:(id)sender
 {
     (void)sender;
-    if (_settingsWindow) {
-        [self refreshRoms];
-        [_settingsWindow makeKeyAndOrderFront:nil];
-        [self startPadTimer];
+    if (!_settings) {
+        __weak ColecoAppDelegate *weakSelf = self;
+        _settings = [[ColecoSettingsWindow alloc] initWithSession:_session];
+        _settings.onControls = ^(BOOL open) { [weakSelf controls:open]; };
+        _settings.onInput = ^{ [weakSelf refreshControllers]; };
+        _settings.onWebUI = ^{ [weakSelf openWebUI:nil]; };
+        _settings.onImport = ^(BOOL folder) { [weakSelf importRomsFromPanel:folder]; };
+        _settings.onRestart = ^{ [weakSelf restartSession]; };
+    }
+    [_settings show];
+}
+
+/* The Settings window's Open Controllers and Reset Controls. */
+- (void)controls:(BOOL)open
+{
+    if (open) {
+        [_controllers show];
         return;
     }
-
-    NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 540, 470)];
-    NSArray *pages = @[ @[ @"Machine", [self machinePage] ],
-                        @[ @"Input", [self inputPage] ],
-                        @[ @"ROMs", [self romsPage] ] ];
-    for (NSArray *page in pages) {
-        NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:page[0]];
-        item.label = page[0];
-        item.view = page[1];
-        [tabs addTabViewItem:item];
-    }
-    tabs.delegate = self;
-
-    _settingsWindow = [[NSWindow alloc]
-        initWithContentRect:NSMakeRect(0, 0, 540, 470)
-                  styleMask:NSWindowStyleMaskTitled |
-                            NSWindowStyleMaskClosable |
-                            NSWindowStyleMaskMiniaturizable
-                    backing:NSBackingStoreBuffered
-                      defer:NO];
-    _settingsWindow.title = @"Settings";
-    /* Not released on close: reopening keeps the window's position, and the
-     * delegate below still needs to be able to identify it. */
-    _settingsWindow.releasedWhenClosed = NO;
-    _settingsWindow.delegate = self;
-    _settingsWindow.contentView = tabs;
-    COLECOSetHelpContext(_settingsWindow, kPageContexts[0]);
-    [_settingsWindow center];
-    [_settingsWindow makeKeyAndOrderFront:nil];
-    [self startPadTimer];
+    [_controllers refresh];
+    [self showToast:@"Default controls restored"];
 }
 
-/* The Settings ROMs section: two buttons, the folder the ROMs are kept in and
- * whether OS7.rom is there. Importing applies at once, not on close. */
-- (NSView *)romButtons
-{
-    NSButton *files = [NSButton buttonWithTitle:@"Import…"
-                                         target:self
-                                         action:@selector(importBios:)];
-    NSButton *folder = [NSButton buttonWithTitle:@"Import a Folder…"
-                                          target:self
-                                          action:@selector(importBiosFolder:)];
-    NSStackView *row = [NSStackView stackViewWithViews:@[ files, folder ]];
-    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    row.spacing = 8;
-    return row;
-}
+- (void)refreshControllers { [_controllers refresh]; }
 
-- (NSTextField *)romPathLabel
+- (void)restartSession
 {
-    NSTextField *l = [NSTextField labelWithString:
-        [NSString stringWithUTF8String:colecosession_roms_path(_session)]];
-    l.selectable = YES;
-    l.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    l.preferredMaxLayoutWidth = 260;
-    l.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    l.textColor = NSColor.secondaryLabelColor;
-    return l;
-}
-
-- (void)refreshRoms
-{
-    if (!_biosState) return;
-    const BOOL have = colecosession_bios_available(_session) != 0;
-    _biosState.stringValue = have ? @"Imported" : @"Not imported";
-    _biosState.textColor =
-        have ? NSColor.controlTextColor : NSColor.secondaryLabelColor;
+    if (_terminating) return;
+    colecosession_start_opts opts;
+    colecosession_settings_flush(_session);
+    colecosession_default_opts(_session, &opts);
+    colecosession_stop(_session);
+    colecosession_start(_session, &opts);
+    [_controllers refresh];
 }
 
 - (void)windowWillClose:(NSNotification *)note
 {
-    if (note.object == _logWindow) {
-        /* Otherwise the timer keeps firing against a hidden view forever. */
-        [_logTimer invalidate];
-        _logTimer = nil;
-        return;
-    }
-    if (note.object == _settingsWindow) {
-        [_settingsWindow makeFirstResponder:nil]; /* commit a field edit */
-        [_padTimer invalidate];
-        _padTimer = nil;
-    }
-    if (note.object != _settingsWindow || !_sessionDirty)
-        return;
-    _sessionDirty = NO;
-
-    colecosession_start_opts o;
-    colecosession_settings_flush(_session);
-    colecosession_default_opts(_session, &o);
-    colecosession_stop(_session);
-    colecosession_start(_session, &o);
-    [_controllers refresh];
+    if (note.object != _logWindow) return;
+    [_logTimer invalidate];
+    _logTimer = nil;
 }
 
 /* ---- actions ------------------------------------------------------------- */
@@ -1013,7 +615,7 @@ static NSString *const kPageContexts[3] = { @"prefs/Machine", @"prefs/Input", @"
             [log appendString:[NSString stringWithUTF8String:msg]];
         }
     }
-    [self refreshRoms];
+    [_settings refreshRoms];
 
     if (total > 0 && wasMissing) {
         colecosession_start_opts o;
