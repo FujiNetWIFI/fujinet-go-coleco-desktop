@@ -16,12 +16,13 @@
 # no bionic workarounds. System deps (expat, cjson bundled, smb2/ssh/nfs
 # bundled, mongoose bundled) come from the stock fujinet-pc build.
 #
-# The staged copy gets three adaptations, keyed on -DFUJINET_EMBEDDED=ON:
+# The staged copy gets these adaptations, keyed on -DFUJINET_EMBEDDED=ON:
 #   * fujinet_pc.cmake builds a SHARED library including the desktop entry
 #     wrapper (support/fujinet_desktop_entry.cpp) instead of an executable.
 #   * fnSystem gains clear_shutdown_request() and the reboot() path asks the
 #     service loop to stop instead of calling exit() (which would kill the
 #     host app).
+#   * upstream's tests/ are not built or run.
 #   * pc_rtos worker threads are named after their FreeRTOS task for
 #     debuggable core dumps (optional patch).
 #
@@ -457,6 +458,20 @@ patch("fujinet_pc.cmake", [
         'if(CMAKE_SYSTEM_NAME STREQUAL "Windows")\n',
         '# "dist" target\n'
         'if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND NOT FUJINET_EMBEDDED)\n',
+    ),
+])
+
+# --- no upstream tests in the embedded build ---------------------------------
+# build.sh runs them after the build, and the firmware's own CI already does: a
+# test that times out on a loaded runner must not fail this library.
+patch("CMakeLists.txt", [
+    (
+        '    enable_testing()\n'
+        '    add_subdirectory(tests)\n',
+        '    if(NOT FUJINET_EMBEDDED)\n'
+        '        enable_testing()\n'
+        '        add_subdirectory(tests)\n'
+        '    endif()\n',
     ),
 ])
 
