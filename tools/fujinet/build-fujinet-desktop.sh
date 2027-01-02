@@ -462,8 +462,8 @@ patch("fujinet_pc.cmake", [
 ])
 
 # --- no upstream tests in the embedded build ---------------------------------
-# build.sh runs them after the build, and the firmware's own CI already does: a
-# test that times out on a loaded runner must not fail this library.
+# build.sh runs them after the build, and two FTP tests hang on macOS (fw
+# #2953: the fake server's accept() never returns), which fails this library.
 patch("CMakeLists.txt", [
     (
         '    enable_testing()\n'
