@@ -12,7 +12,7 @@ first public build, in the family tradition (see
 | **adamcore** | [`tschak909/adamcore`](https://github.com/tschak909/adamcore) | GPL-3.0-or-later | pinned in `cmake/Dependencies.cmake`, staged unmodified into `core/adamcore-generated/` by `cmake/StageAdamcore.cmake` |
 | **`fujimail.c` / `fujibus.c` / `colmap.c`** | `fujinet-firmware`, `pico/coleco/firmware/` | BSD-3-Clause, © Thomas Cherryhomes | staged unmodified into `core/coleco/fuji-generated/` by `cmake/StageFujiProto.cmake` |
 | **`fujitcp.c`** | `fujinet-firmware`, `pico/coleco/emu/` | BSD-3-Clause, © Thomas Cherryhomes | same |
-| **`fujiconfigrom.h`** | `fujinet-firmware`, `pico/coleco/firmware/include/` | BSD-3-Clause, © Thomas Cherryhomes | same; the baked CONFIG client the cartridge serves with no image staged |
+| **`fujiconfigrom.h`** | `fujinet-firmware`, `pico/roms/config-coleco.bin` | BSD-3-Clause, © Thomas Cherryhomes | made from the image by the firmware's own `pico/common/tools/mkromh.py` at staging; the CONFIG client the cartridge serves with no image staged |
 | **FujiNet firmware** (`libfujinet`) | [`FujiNetWIFI/fujinet-firmware`](https://github.com/FujiNetWIFI/fujinet-firmware) | GPL-3.0-or-later | built as a shared library by `tools/fujinet/build-fujinet-desktop.sh`, `dlopen`'d at run time |
 | SDL3 | libsdl-org | Zlib | system package on Linux; linked statically on macOS/Windows |
 | mbedTLS 3.6.x | Mbed-TLS | Apache-2.0 | system package where it is a usable 3.x, otherwise the pinned source |

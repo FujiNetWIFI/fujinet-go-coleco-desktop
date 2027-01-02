@@ -97,9 +97,10 @@ cmake --build build
 Add `-DADAMCORE_RESTAGE=ON` / `-DFUJI_RESTAGE=ON` to pick up uncommitted edits
 in those checkouts. `-DFRONTEND=none` builds just the core and its tests.
 
-> The `fujinet-firmware` pin is FujiNetWIFI master (a60742caf), which carries the baked
-> assembly CONFIG and APPBANK (M.U.L.E.'s 56K image). The configure fails with
-> a message if the pin lacks `pico/coleco`'s baked CONFIG.
+> The `fujinet-firmware` pin is a FujiNetWIFI master commit, recorded in
+> `cmake/Dependencies.cmake`. It carries the assembly CONFIG and APPBANK
+> (M.U.L.E.'s 56K image). The configure fails with a message if the pin lacks
+> `pico/roms/config-coleco.bin`.
 
 ### The BIOS
 

@@ -343,6 +343,8 @@ CONFIG is FujiNet's program for choosing what to run, driven from the keypad:
   network.
 - Pick a host and an image on it. FujiNet loads it into the cartridge and the
   console starts it.
+- **PLAY GAME LOBBY**, under the hosts, starts the FujiNet Game Lobby: live
+  games to join over the network. <kbd>0</kbd> on the keypad does the same.
 - **Reset to CONFIG** brings CONFIG back.
 
 ## The FujiNet menu

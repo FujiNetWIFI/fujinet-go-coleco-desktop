@@ -16,9 +16,8 @@
 #   fujinet-firmware  The ColecoVision cart protocol (pico/coleco and
 #                     pico/common -- the mailbox spec in fuji_mailbox.h, the
 #                     shared fujibus/fujimail/fuji_cfg/colmap sources, the
-#                     baked CONFIG, and the MAME cart device
-#                     core/coleco/fujinet_cart.c is transposed from). The pin
-#                     is on the tschak909 fork until its two commits merge.
+#                     CONFIG image in pico/roms, and the MAME cart device
+#                     core/coleco/fujinet_cart.c is transposed from).
 #
 # Resolution order:
 #   1. ADAMCORE_SRC / FUJINET_SRC (cache variable or environment) -- an
@@ -43,13 +42,13 @@ find_package(Git QUIET)
 set(ADAMCORE_COMMIT "d4984a17b049067c9195f38f7a5631ccb6f6bee1")
 set(ADAMCORE_URL "https://github.com/tschak909/adamcore")
 
-# fujinet-firmware master (a60742caf). Carries the baked assembly CONFIG
-# (#2288), the BoIP idle-wait fix (#2247), .rom/.bin carts (#2443) and APPBANK
+# fujinet-firmware master. Carries the assembly CONFIG with the Game Lobby row
+# (#3042), the BoIP idle-wait fix (#2247), .rom/.bin carts (#2443) and APPBANK
 # (#2286), the mapper that serves M.U.L.E.'s 56K image (32K client plus 8K
 # pages); without it colmap_plan answers "no mapper fits" (boot error 03).
 # Recorded in three places -- here and in both flatpak manifests
 # (build-aux/flatpak/*.yml).
-set(FUJINET_COMMIT "a60742cafd06fe3b90ac100dbafc1c032f644ee1")
+set(FUJINET_COMMIT "64a82af8fcf044def52168c414bfe6206158f039")
 set(FUJINET_URL "https://github.com/FujiNetWIFI/fujinet-firmware")
 
 # coleco_provide_dependency(NAME <n> PATH <p> SENTINEL <file> OVERRIDE <VAR>

@@ -2,13 +2,12 @@
 # stage the ColecoVision cart protocol sources into core/coleco/fuji-generated,
 # which is what core/CMakeLists.txt compiles into the emulator core.
 #
-# These are the cartridge firmware's OWN sources, from two roots:
+# These are the cartridge firmware's OWN sources, from three roots:
 #
 #   pico/coleco/firmware   colmap.c / colmap.h (image -> 32K window mapping and
 #                      all five ColecoVision mappers: flat, MegaCart,
-#                      Activision, X-in-1 and the Opcode SGC), fuji_mailbox.h
-#                      (the register and status-page layout) and
-#                      baked/fujiconfigrom.h (the baked CONFIG)
+#                      Activision, X-in-1 and the Opcode SGC) and
+#                      fuji_mailbox.h (the register and status-page layout)
 #   pico/common        fujimail.c / fujimail.h (hotspot decode, the
 #                      REGSEL/REGDATA disarm-after-one-use interlock, ACKSEQ
 #                      published last, the DBC push receiver), fujibus.c /
@@ -17,9 +16,12 @@
 #                      fuji_mailbox_proto.h / fuji_mailbox_check.h (the layout
 #                      every cart shares) and the emulator-side SLIP-over-TCP
 #                      transport (fujitcp)
+#   pico/roms           config-coleco.bin (CONFIG), made into fujiconfigrom.h
+#                      by pico/common/tools/mkromh.py with the checks the
+#                      firmware's CMakeLists.txt gives it
 #
 # The firmware's pico/coleco/emu/apply.sh grafts the identical set into a MAME
-# tree (minus the baked CONFIG, which MAME takes as its -cart argument); this
+# tree (minus CONFIG, which MAME takes as its -cart argument); this
 # file is that graft for this repository. Emulator and cartridge stay
 # identical by construction, not by discipline: nothing here is patched, only
 # copied. The one port-specific file, the cart device itself, is this
@@ -61,17 +63,17 @@ coleco_provide_dependency(
 
 set(FUJI_PROTO_DIR "${FUJINET_DIR}/pico")
 if(NOT EXISTS "${FUJI_PROTO_DIR}/coleco/firmware/include/fuji_mailbox.h"
-   OR NOT EXISTS "${FUJI_PROTO_DIR}/coleco/firmware/baked/fujiconfigrom.h"
+   OR NOT EXISTS "${FUJI_PROTO_DIR}/roms/config-coleco.bin"
    OR NOT EXISTS "${FUJI_PROTO_DIR}/common/src/fujimail.c")
   message(FATAL_ERROR
-    "${FUJINET_DIR} has no pico/coleco/firmware/{include/fuji_mailbox.h, "
-    "baked/fujiconfigrom.h} or pico/common/src/fujimail.c -- the pin must be "
-    "fujinet-firmware master with the ColecoVision assembly CONFIG (#2288); "
+    "${FUJINET_DIR} has no pico/coleco/firmware/include/fuji_mailbox.h, "
+    "pico/roms/config-coleco.bin or pico/common/src/fujimail.c -- the pin "
+    "must be a fujinet-firmware master with pico/roms (#2682); "
     "see cmake/Dependencies.cmake.")
 endif()
 
-# The exact file list apply.sh grafts into MAME, relative to pico/, plus the
-# baked CONFIG client (the RP2040 serves it when no image is staged -- this
+# The exact file list apply.sh grafts into MAME, relative to pico/. The CONFIG
+# client is added below (the RP2040 serves it when no image is staged -- this
 # port's no-cartridge boot does the same; MAME instead takes the client as
 # its -cart argument so its graft never needed it).
 set(FUJI_STAGE_FILES
@@ -86,7 +88,6 @@ set(FUJI_STAGE_FILES
   coleco/firmware/include/fuji_mailbox.h
   common/include/fuji_mailbox_proto.h
   common/include/fuji_mailbox_check.h
-  coleco/firmware/baked/fujiconfigrom.h
   common/emu/fujitcp.c
   common/emu/fujitcp.h)
 
@@ -128,6 +129,17 @@ if(FUJI_RESTAGE OR NOT EXISTS "${FUJI_GEN}/fuji_mailbox.h"
     get_filename_component(_base "${_f}" NAME)
     file(COPY_FILE "${FUJI_PROTO_DIR}/${_f}" "${FUJI_GEN}/${_base}")
   endforeach()
+
+  execute_process(
+    COMMAND "${Python3_EXECUTABLE}" -I "${FUJI_PROTO_DIR}/common/tools/mkromh.py"
+            --size 32768 --claim 0x7CFC -o "${FUJI_GEN}/fujiconfigrom.h"
+            "${FUJI_PROTO_DIR}/roms/config-coleco.bin"
+    RESULT_VARIABLE _fuji_romh)
+  if(NOT _fuji_romh EQUAL 0)
+    file(REMOVE_RECURSE "${FUJI_GEN}")
+    message(FATAL_ERROR
+      "FujiNet protocol staging failed: mkromh.py could not make fujiconfigrom.h.")
+  endif()
 
   file(WRITE "${FUJI_GEN}/.source-info" "${_fuji_want}\n")
 endif()
